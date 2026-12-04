@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exact gradients and REINFORCE</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <style>
+    :root {
+      --paper: #f3f7f6;
+      --ink: #193137;
+      --muted: #4d6469;
+      --rule: #c7d5d4;
+      --exact: #076557;
+      --sampled: #a14317;
+      color: var(--ink);
+      background: var(--paper);
+      font: 14px/1.45 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 46rem; margin: auto; padding: clamp(14px, 3.5vw, 22px); }
+    h1 { margin: 0; font: bold 1.6rem/1.1 Georgia, serif; }
+    p { margin: .35rem 0 0; color: var(--muted); }
+    .controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, .75fr);
+      gap: .75rem;
+      margin: 1rem 0;
+      padding: 0;
+      border: 0;
+    }
+    label { display: block; font-weight: 600; }
+    .range-label { display: flex; justify-content: space-between; gap: .4rem; }
+    output { color: var(--exact); font-variant-numeric: tabular-nums; }
+    select, button {
+      border: 1px solid var(--rule);
+      border-radius: .3rem;
+      background: white;
+      color: var(--ink);
+      font: inherit;
+      padding: .35rem .5rem;
+      min-height: 2.25rem;
+    }
+    select, input[type="range"] { width: 100%; min-width: 0; margin: .25rem 0 0; }
+    input[type="range"] { height: 2rem; accent-color: var(--exact); }
+    button { cursor: pointer; font-weight: 600; }
+    button:hover { border-color: var(--exact); }
+    :focus-visible { outline: 2px solid var(--exact); outline-offset: 2px; }
+    figure {
+      margin: 0;
+      padding: .7rem .7rem .6rem;
+      border: 1px solid var(--rule);
+      border-radius: .4rem;
+      background: white;
+    }
+    figcaption { display: flex; justify-content: space-between; gap: .5rem; font-size: .9rem; }
+    figcaption span { color: var(--muted); }
+    svg { display: block; width: 100%; height: 240px; }
+    .axis { color: var(--muted); font: 11px system-ui, sans-serif; }
+    .axis line, .axis .domain { stroke: var(--rule); }
+    .y-axis .domain { display: none; }
+    .curve { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .exact { --line: var(--exact); }
+    .sampled { --line: var(--sampled); }
+    .curve { stroke: var(--line); }
+    .curve.sampled { stroke-dasharray: 5 4; }
+    .results {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: .75rem;
+      margin: 0;
+      padding-top: .55rem;
+      border-top: 1px solid var(--rule);
+    }
+    dt { display: flex; align-items: center; gap: .35rem; color: var(--line); font-weight: 700; }
+    dt::before { content: ""; width: 1.15rem; border-top: 2px solid var(--line); }
+    .sampled dt::before { border-top-style: dashed; }
+    dd { margin: .13rem 0 0; color: var(--muted); font-size: .87rem; }
+    dd strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+    footer { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .65rem; margin-top: .75rem; }
+    footer p { margin: 0; font-size: .87rem; }
+    [hidden] { display: none; }
+    @media (max-width: 450px) {
+      .controls { grid-template-columns: 1fr 1fr; }
+      .results { gap: .4rem; }
+    }
+  </style>
+</head>
+<body>
+<main id="figure-panel">
+  <h1>Exact gradients and REINFORCE</h1>
+  <p>Page A converts 20% of visitors. Page B converts 10%. Only a signup earns a reward.</p>
+  <noscript><p>Enable JavaScript to run the figure.</p></noscript>
+  <p id="load-error" hidden>The chart library could not load. Reload the page to try again.</p>
+  <fieldset class="controls" id="controls" aria-label="Learning curve settings" disabled>
+    <div>
+      <div class="range-label">
+        <label for="start">Starting <i>p</i></label>
+        <output for="start" id="start-value" aria-hidden="true">0.50</output>
+      </div>
+      <input type="range" id="start" min="0.10" max="0.90" step="0.01" value="0.50">
+    </div>
+    <div>
+      <label for="batch">Visitors per batch</label>
+      <select id="batch">
+        <option selected>1</option>
+        <option>4</option>
+        <option>16</option>
+        <option>32</option>
+        <option>64</option>
+        <option>256</option>
+      </select>
+    </div>
+  </fieldset>
+  <figure>
+    <figcaption><strong>Probability of showing A</strong><span>Gradient updates</span></figcaption>
+    <svg id="plot" role="img" aria-labelledby="plot-title" aria-describedby="plot-description">
+      <title id="plot-title">Probability of showing page A over 100 updates</title>
+      <desc id="plot-description">The solid line uses the exact gradient. The dashed line uses REINFORCE.</desc>
+      <g class="axis y-axis"></g>
+      <g class="axis x-axis"></g>
+      <path class="curve exact"></path>
+      <path class="curve sampled"></path>
+    </svg>
+    <dl class="results" aria-live="polite" aria-atomic="true">
+      <div class="exact">
+        <dt>Exact gradient</dt>
+        <dd>First gradient: <strong id="exact-first"></strong></dd>
+        <dd>Final <i>p</i>: <strong id="exact-last"></strong></dd>
+      </div>
+      <div class="sampled">
+        <dt>REINFORCE</dt>
+        <dd>First gradient: <strong id="sampled-first"></strong></dd>
+        <dd>Final <i>p</i>: <strong id="sampled-last"></strong></dd>
+      </div>
+    </dl>
+  </figure>
+  <footer>
+    <button id="resample" type="button" disabled>Resample visitors</button>
+    <p>Run the dashed curve again with new draws.</p>
+  </footer>
+</main>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const element = id => document.getElementById(id);
+    const panel = element("figure-panel");
+    if (window.parent !== window) {
+      new ResizeObserver(() => {
+        window.parent.postMessage({ figHeight: Math.ceil(panel.getBoundingClientRect().height) + 2 }, location.origin);
+      }).observe(panel);
+    }
+
+    if (!window.d3) {
+      element("load-error").hidden = false;
+      return;
+    }
+
+    const conversionA = 0.20;
+    const conversionB = 0.10;
+    const steps = 100;
+    const start = element("start");
+    const batch = element("batch");
+    const resample = element("resample");
+    const plot = d3.select("#plot");
+    let seed = 42;
+    let paths;
+
+    function exactGradient(p) {
+      return (conversionA - conversionB) * p * (1 - p);
+    }
+
+    function episodeGradient(p, random) {
+      const showsA = random() < p;
+      const conversionRate = showsA ? conversionA : conversionB;
+      if (random() >= conversionRate) return 0;
+      return showsA ? 1 - p : -p;
+    }
+
+    function train(initialP, gradientAt) {
+      let logit = Math.log(initialP / (1 - initialP));
+      const probabilities = [initialP];
+      let firstGradient;
+      for (let step = 0; step < steps; step++) {
+        const gradient = gradientAt(probabilities[step]);
+        if (step === 0) firstGradient = gradient;
+        logit += gradient;
+        probabilities.push(1 / (1 + Math.exp(-logit)));
+      }
+      return { probabilities, firstGradient };
+    }
+
+    function drawPlot() {
+      const { clientWidth: width, clientHeight: height } = plot.node();
+      if (!width || !height) return;
+      const left = 34;
+      const right = width - 14;
+      const bottom = height - 24;
+      const x = d3.scaleLinear([0, steps], [left, right]);
+      const y = d3.scaleLinear([0, 1], [bottom, 12]);
+      const line = d3.line((p, step) => x(step), p => y(p));
+
+      plot.attr("viewBox", `0 0 ${width} ${height}`);
+      plot.select(".x-axis")
+        .attr("transform", `translate(0,${bottom})`)
+        .call(d3.axisBottom(x).tickValues([0, 25, 50, 75, 100]).tickSizeOuter(0));
+      plot.select(".y-axis")
+        .attr("transform", `translate(${left},0)`)
+        .call(d3.axisLeft(y).tickValues([0, 0.25, 0.5, 0.75, 1])
+          .tickFormat(String).tickSize(left - right).tickPadding(6));
+      plot.select(".curve.exact").attr("d", line(paths.exact.probabilities));
+      plot.select(".curve.sampled").attr("d", line(paths.sampled.probabilities));
+    }
+
+    function refresh() {
+      const initialP = start.valueAsNumber;
+      const batchSize = Number(batch.value);
+      const random = d3.randomLcg(seed);
+      paths = {
+        exact: train(initialP, exactGradient),
+        sampled: train(initialP, p => {
+          let sum = 0;
+          for (let episode = 0; episode < batchSize; episode++) {
+            sum += episodeGradient(p, random);
+          }
+          return sum / batchSize;
+        }),
+      };
+
+      element("start-value").textContent = initialP.toFixed(2);
+      start.setAttribute("aria-valuetext", initialP.toFixed(2));
+      for (const [method, { probabilities, firstGradient }] of Object.entries(paths)) {
+        const sign = firstGradient < 0 ? "−" : "+";
+        element(`${method}-first`).textContent = firstGradient === 0
+          ? "0" : sign + Math.abs(firstGradient).toPrecision(3);
+        element(`${method}-last`).textContent = probabilities[steps].toFixed(3);
+      }
+      drawPlot();
+    }
+
+    start.addEventListener("input", refresh);
+    batch.addEventListener("change", refresh);
+    resample.addEventListener("click", () => {
+      seed++;
+      refresh();
+    });
+    refresh();
+    new ResizeObserver(drawPlot).observe(plot.node());
+    element("controls").disabled = false;
+    resample.disabled = false;
+  });
+</script>
+</body>
+</html>

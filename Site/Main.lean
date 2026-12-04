@@ -24,6 +24,7 @@ import Site.Blog.AnomalyDetection
 import Site.Blog.InfraLean
 import Site.Blog.Herdr
 import Site.Blog.Cmux
+import Site.Blog.Reinforce
 
 open Verso Genre Blog Site Syntax
 
@@ -32,6 +33,7 @@ def personalSite : Site :=
     static "static" ← "static"
     "about" Site.About
     "blog" Site.Blog with
+      Site.Blog.Reinforce
       Site.Blog.Cmux
       Site.Blog.SocketLifecycles
       Site.Blog.Herdr

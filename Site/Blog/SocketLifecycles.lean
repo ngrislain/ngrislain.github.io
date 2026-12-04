@@ -1,4 +1,5 @@
 import VersoBlog
+import Site.Embed
 
 open Verso Genre Blog
 
@@ -8,6 +9,9 @@ open Verso Genre Blog
 authors := ["Nicolas Grislain"]
 date := { year := 2026, month := 11, day := 26 }
 %%%
+
+:::hero "After closing, the old handle still says connected and the returned handle says closed. Both refer to the same closed native socket." "static/blog/socket-lifecycles/thumbnail.png"
+:::
 
 In March I wrote that Lean would prevent callers from closing the same POSIX socket twice. A reader pointed out that the old handle was still in scope. Saving the result of the first close gives you a closed handle, but Lean also lets you keep using the old one. Both calls type-check. [The bug report](https://github.com/typednotes/linen/issues/13) was right.
 
